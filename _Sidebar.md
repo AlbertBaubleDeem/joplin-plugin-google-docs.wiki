@@ -3,3 +3,5 @@
 * [[GDrive Sync Research]]
 * [[GDocs Sync Design]]
 * [[Code Formatting Research]]
+* [[Drive Picker Implementation]]
+* [[Notebook Export Design]]
