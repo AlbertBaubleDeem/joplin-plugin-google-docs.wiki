@@ -1,0 +1,19 @@
+docs(wiki): add picker implementation and notebook export design pages
+
+Document the implemented Drive picker dialog and planned notebook export feature
+with comprehensive implementation details and design decisions.
+
+Changes:
+- Add "Drive Picker Implementation" page documenting the dialog-based import UI
+  - Explain why Google Picker API wasn't used (CSP restrictions)
+  - Detail current implementation with search, multi-select, and theme support
+  - Include technical architecture and known limitations
+  
+- Add "Notebook Export Design" page with multi-tab sync plans
+  - Document sync granularity tracking (single vs notebook mode)
+  - Detail user decisions: tab ordering by creation time, single-tab sync
+  - Include implementation phases and edge case handling
+  - Provide code examples for right-click menu integration
+
+- Update Home page with feature overview and documentation structure
+- Update sidebar navigation with new pages
