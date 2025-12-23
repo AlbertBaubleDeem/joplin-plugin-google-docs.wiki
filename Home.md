@@ -9,6 +9,7 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 - Notebook ↔ multi-tab Google Doc sync (planned)
 - Markdown formatting preservation
 - Automatic pairing and import features
+- **Future: DOCX export support** (provider-agnostic architecture)
 
 ## Key Features
 
@@ -20,10 +21,16 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 
 ## Documentation Structure
 
-- [[Architecture Overview]] - Plugin structure and design patterns
+### Architecture
+- [[Architecture Overview]] - Joplin's architecture and plugin integration
+- [[Provider Architecture]] - **NEW** Provider-agnostic design for multi-backend support
+
+### Design & Research
 - [[GDrive Sync Research]] - Initial research on sync approaches
 - [[GDocs Sync Design]] - Core sync architecture and flows
 - [[Code Formatting Research]] - Markdown ↔ Google Docs formatting
+
+### Features
 - [[Drive Picker Implementation]] - Import dialog implementation
 - [[Notebook Export Design]] - Multi-tab document sync plans
 

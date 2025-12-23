@@ -1,5 +1,6 @@
 * [[Home]]
 * [[Architecture Overview]]
+* [[Provider Architecture]]
 * [[GDrive Sync Research]]
 * [[GDocs Sync Design]]
 * [[Code Formatting Research]]
