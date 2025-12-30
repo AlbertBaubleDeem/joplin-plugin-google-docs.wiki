@@ -1,0 +1,8 @@
+docs: Update notebook export documentation to reflect actual implementation
+
+- Document that multi-tab export is not possible due to API limitations
+- Add link to Google Issue Tracker feature request (#375867285)
+- Explain the implemented folder-based export solution
+- Update implementation status and simplify documentation
+- Clarify that all notes maintain individual sync relationships
+- Add future TODO section for when tab API becomes available
