@@ -2,6 +2,54 @@
 
 This doc captures concrete API choices for robust sync: change detection, optimistic locking, metadata mapping, ownership/permission handling, and structure options.
 
+### Terminology: Delta Sync vs Optimistic Concurrency
+
+These are **orthogonal concepts** that work together in this plugin:
+
+| Concept | Purpose | Implementation |
+|---------|---------|----------------|
+| **Delta sync** | Efficiency: only process changed items | Drive Changes API (`pageToken`), `lastSyncTs`, `revisionId` comparison |
+| **Optimistic concurrency** | Safety: detect conflicts on write | `writeControl.requiredRevisionId` on `batchUpdate` |
+
+- **Delta sync** answers "WHAT to sync" - it efficiently identifies which items have changed since the last sync, avoiding full scans.
+- **Optimistic concurrency** answers "HOW to safely write" - it detects when a document was modified by another client during your edit session.
+
+Both mechanisms are complementary:
+1. Delta sync finds changed documents efficiently
+2. For each change, the plugin decides push vs pull based on timestamps and revision IDs
+3. When pushing, optimistic concurrency ensures we don't overwrite concurrent edits
+
+**Comparison to Joplin Core Sync:**
+
+| Aspect | Joplin Core | This Plugin |
+|--------|-------------|-------------|
+| Delta mechanism | `sync_time` per item, `itemsThatNeedSync()` | Drive Changes API (cursor-based) |
+| Conflict detection | Compare `updated_time` | `writeControl.requiredRevisionId` |
+| Event model | File-based (create/update/delete) | Cursor + revision comparison |
+
+```mermaid
+sequenceDiagram
+    participant Plugin
+    participant Drive
+    participant Docs
+    
+    Note over Plugin,Drive: DELTA SYNC (what changed)
+    Plugin->>Drive: changes.list(pageToken)
+    Drive-->>Plugin: Changed files only
+    Plugin->>Plugin: Compare lastSyncTs, revisionId
+    Plugin->>Plugin: Decide: push or pull?
+    
+    Note over Plugin,Docs: OPTIMISTIC CONCURRENCY (safe write)
+    Plugin->>Docs: documents.get() -> revisionId
+    Plugin->>Docs: batchUpdate(requiredRevisionId)
+    alt Revision matches
+        Docs-->>Plugin: Success, new revisionId
+    else Revision mismatch
+        Docs-->>Plugin: Precondition failed!
+        Plugin->>Plugin: Resolve conflict
+    end
+```
+
 ### IDs, Mapping, and Metadata
 - Use Drive `fileId` as the stable identifier; it persists across rename and move.
 - Store mapping and sync state in Drive `appProperties` (key/value, private to the app):

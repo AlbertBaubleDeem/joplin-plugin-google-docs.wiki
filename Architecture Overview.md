@@ -79,6 +79,16 @@ Implementation notes:
 - Drivers live in `packages/lib/file-api-driver-*.{ts,js}` and adapt to each target (Joplin Server, WebDAV, etc.).
 - Items are modeled via `BaseItem` and concrete models; sync metadata tracked in `sync_items` table.
 
+**Plugin Sync Approach:**
+
+The Google Docs plugin uses a similar architecture with two key mechanisms:
+
+1. **Delta sync** via Google Drive Changes API - cursor-based change detection (like Joplin Server's `/delta` endpoint), using `pageToken` to efficiently fetch only changed files since last sync.
+
+2. **Optimistic concurrency** via Docs API - uses `writeControl.requiredRevisionId` on writes to detect conflicts (analogous to Joplin's `updated_time` comparison).
+
+See [[GDocs Sync Design]] for detailed flows and terminology.
+
 ### Plugin System Architecture (Desktop/Mobile)
 
 ```mermaid

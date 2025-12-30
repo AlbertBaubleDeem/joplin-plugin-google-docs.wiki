@@ -11,6 +11,10 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 - Automatic pairing and import features
 - **Future: DOCX export support** (provider-agnostic architecture)
 
+**Sync Mechanisms:**
+- **Delta sync** - Efficient change detection via Google Drive Changes API (only processes changed items)
+- **Optimistic concurrency** - Conflict-safe writes using `requiredRevisionId` checks
+
 ## Key Features
 
 - **Pull**: Import Google Docs content into Joplin notes
