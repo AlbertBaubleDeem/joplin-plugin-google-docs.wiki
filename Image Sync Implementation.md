@@ -203,6 +203,67 @@ if (resourceData?.type === 'attachment' && resourceData.body) {
 }
 ```
 
+## Challenge 6: WebP and Other Modern Image Formats
+
+### Problem
+Many images in Joplin notes are in **WebP format** (common from web clipping and screenshots). Google Docs API only accepts PNG, JPEG, and GIF. Attempting to insert a WebP image results in:
+```
+Invalid requests[0].insertInlineImage: There was a problem retrieving the image.
+```
+
+### Attempted Solutions
+
+| Approach | Result |
+|----------|--------|
+| `sharp` library | Failed - requires native binaries not compatible with plugin sandbox |
+| `jimp` with `@jimp/wasm-webp` | Failed - WASM module resolution issues in sandbox |
+| Pure JS WebP decoder | No viable pure-JS options available |
+
+### Working Solution: Canvas API
+Since Joplin runs on **Electron** (Chromium-based), we have access to the browser's Canvas API, which can decode WebP natively:
+
+```typescript
+async function convertToPngUsingCanvas(
+  imageData: string,  // base64
+  sourceMime: string,
+  debugLog?: (msg: string) => void
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      
+      const pngDataUrl = canvas.toDataURL('image/png');
+      const base64 = pngDataUrl.split(',')[1];
+      resolve(base64);
+    };
+    
+    img.onerror = reject;
+    img.src = `data:${sourceMime};base64,${imageData}`;
+  });
+}
+```
+
+**Key insight:** No external libraries needed! The browser engine handles WebP decoding internally.
+
+### Supported Formats
+
+| Format | Direct Support | Auto-Converted |
+|--------|---------------|----------------|
+| PNG | ✅ | - |
+| JPEG | ✅ | - |
+| GIF | ✅ | - |
+| WebP | ❌ | ✅ → PNG |
+| BMP | ❌ | ✅ → PNG |
+| TIFF | ❌ | ✅ → PNG |
+| AVIF | ❌ | ✅ → PNG |
+
 ## Final Architecture
 
 ```
@@ -237,6 +298,8 @@ if (resourceData?.type === 'attachment' && resourceData.body) {
 4. **Debug logging needs special handling in plugins** - Build a logging mechanism that returns data to the caller for display.
 
 5. **Joplin's resource API has a unique format** - The `body` object needs special handling to convert to a Buffer.
+
+6. **Electron provides browser APIs** - Don't reach for npm packages when browser-native APIs (Canvas, Image) can solve the problem. Chromium's built-in decoders support WebP, AVIF, and other modern formats.
 
 ## Configuration Required
 
