@@ -13,9 +13,16 @@ This document analyzes the requirements for pulling images from Google Docs back
 
 ### Push Direction (Joplin → Docs) ✅
 - Images are extracted from Markdown using regex
+- **Auto-converted to PNG** if in WebP/BMP/TIFF/AVIF format (via Canvas API)
 - Uploaded to GCS with temporary public access
 - Inserted into Google Doc at calculated positions
 - GCS access revoked after insertion
+
+**Supported Formats:**
+| Format | Push Support |
+|--------|-------------|
+| PNG, JPEG, GIF | ✅ Direct |
+| WebP, BMP, TIFF, AVIF | ✅ Auto-convert to PNG |
 
 ### Pull Direction (Docs → Joplin) ❌ NOT IMPLEMENTED
 - `docs-to-ir.ts` only processes `textRun` elements
@@ -336,6 +343,8 @@ if (span.imageObjectId) {
 4. **Conflict Resolution:** What if both Joplin and Docs have different images at the same position?
 
 5. **External Images:** If someone inserts an external URL image in Docs, should we download and internalize it?
+
+6. **Image Format on Pull:** Google Docs may serve images in various formats via `contentUri`. Should we convert to a standard format (PNG) for consistency, or preserve the original format?
 
 ---
 
