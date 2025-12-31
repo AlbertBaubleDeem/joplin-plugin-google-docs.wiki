@@ -8,3 +8,4 @@
 * [[Notebook Export Design]]
 * [[Dialog Sizing in Joplin Plugins]]
 * [[Image API Testing Report]]
+* [[Image Sync Implementation]]
