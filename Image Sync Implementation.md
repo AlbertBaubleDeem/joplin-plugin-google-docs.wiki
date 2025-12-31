@@ -208,7 +208,7 @@ if (resourceData?.type === 'attachment' && resourceData.body) {
 ```
 ┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
 │  Joplin Note    │     │  GCS Bucket      │     │  Google Doc     │
-│  (Markdown +    │────▶│  (Temp public    │────▶│  (Embedded      │
+│  (Markdown +    │────▶│  (Temp public   │────▶│  (Embedded      │
 │   Images)       │     │   URLs)          │     │   Images)       │
 └─────────────────┘     └──────────────────┘     └─────────────────┘
         │                       │                        │
