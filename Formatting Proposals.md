@@ -110,7 +110,51 @@ Medium-High - requires implementing footnote creation and parsing in both direct
 
 ---
 
-## 4. Native Google Docs List Formatting
+## 4. Code Block Language Specifier Preservation
+
+**Status:** Known Limitation  
+**Priority:** Low
+
+### Problem
+
+Markdown code blocks can specify a language for syntax highlighting:
+
+```markdown
+\`\`\`javascript
+const x = 1;
+\`\`\`
+```
+
+When pushed to Google Docs, the code block is rendered with monospace font and shading, but Google Docs has no native concept of "code block language". On pull, the language specifier is lost:
+
+```markdown
+\`\`\`
+const x = 1;
+\`\`\`
+```
+
+### Possible Solutions
+
+1. **First-line comment**: Store language as a comment in the first line:
+   ```
+   // lang: javascript
+   const x = 1;
+   ```
+   Pros: Simple. Cons: Pollutes code content.
+
+2. **Hidden text**: Use zero-width characters or hidden formatting.
+   Pros: Invisible. Cons: May be stripped by Google Docs.
+
+3. **Document property**: Store a mapping in document metadata.
+   Pros: Clean. Cons: Complex to implement.
+
+### Why Low Priority
+
+Most users don't rely on syntax highlighting in Google Docs. The code content itself is preserved correctly; only the language hint is lost.
+
+---
+
+## 5. Native Google Docs List Formatting
 
 **Status:** Feature Request  
 **Priority:** Low
