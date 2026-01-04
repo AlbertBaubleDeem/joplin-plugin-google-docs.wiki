@@ -1,6 +1,7 @@
 * [[Home]]
 * [[Architecture Overview]]
 * [[Provider Architecture]]
+* [[Webpack Migration]]
 * [[GDrive Sync Research]]
 * [[GDocs Sync Design]]
 * [[Code Formatting Research]]
