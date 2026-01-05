@@ -12,8 +12,9 @@ This document details the complete migration of the Google Docs Sync plugin from
 6. [Phase 3: Resolving Incompatibilities](#phase-3-resolving-incompatibilities)
 7. [Phase 4: Runtime Dependencies](#phase-4-runtime-dependencies)
 8. [Phase 5: Feature Restoration](#phase-5-feature-restoration)
-9. [Lessons Learned](#lessons-learned)
-10. [Final Architecture](#final-architecture)
+9. [Phase 6: Final Working Solution](#phase-6-final-working-solution-static-bundling) ⭐
+10. [Lessons Learned](#lessons-learned)
+11. [Final Architecture](#final-architecture)
 
 ---
 
@@ -28,10 +29,14 @@ Convert the plugin from a custom TypeScript build to the official Joplin plugin 
 - **Maintainability**: Uses official tooling that stays current with Joplin updates
 
 ### Key Challenges Encountered
-1. Dynamic `require()` calls incompatible with Webpack bundling
-2. Large external dependencies (googleapis) causing bundle issues
-3. Custom note list renderer requiring manual activation
-4. OAuth token persistence across deployments
+1. Dynamic `require()` calls incompatible with Joplin's plugin sandbox
+2. `__dirname` pointing to Joplin internals instead of plugin directory
+3. Joplin not extracting `node_modules` from jpl archives
+4. Custom note list renderer requiring manual activation
+5. OAuth token persistence across deployments
+
+### Final Solution (TL;DR)
+**Use static imports for everything** - let webpack bundle googleapis and google-auth-library directly into the plugin. This produces a compact 639KB jpl file that works reliably.
 
 ---
 
@@ -809,29 +814,246 @@ In `src/services/settings.ts`:
 
 ---
 
+# Phase 6: Final Working Solution (Static Bundling)
+
+After extensive debugging, we discovered that the approaches using `__non_webpack_require__` and copying `node_modules` to the jpl archive **do not work reliably** in Joplin's plugin sandbox. Here's why and what does work.
+
+### Critical Findings
+
+#### Finding 1: `__dirname` Points to Joplin Internals
+
+When using `__dirname` inside a Joplin plugin, it does **not** point to the plugin's installation directory:
+
+```
+Expected: B:\JoplinProfile\cache\io.github.albertbaubledeem.joplin.google-docs\
+Actual:   C:\Users\...\AppData\Local\Temp\...\resources\app.asar\services\plugins\
+```
+
+This breaks any approach using `path.join(__dirname, 'node_modules', ...)`.
+
+#### Finding 2: Joplin Does Not Extract node_modules from JPL
+
+Even when `node_modules` is correctly included in the `.jpl` archive at the root level, Joplin does **not** fully extract it to the cache directory. The plugin's `installationDir()` may point to a directory that doesn't contain the `node_modules` folder.
+
+#### Finding 3: The Solution - Bundle Everything
+
+The **only reliable approach** is to use **static imports** and let webpack bundle all dependencies directly into the JavaScript files.
+
+### The Working Architecture
+
+```mermaid
+flowchart TB
+    subgraph Source["Source Code"]
+        TS[TypeScript with Static Imports]
+    end
+    
+    subgraph Webpack["Webpack Bundling"]
+        TS --> Bundle[Bundle Everything]
+        Bundle --> Main[index.js - 525KB]
+        Bundle --> Chunks[Code-split chunks]
+    end
+    
+    subgraph JPL[".jpl Archive (639KB)"]
+        Main --> Archive
+        Chunks --> Archive
+        Manifest[manifest.json] --> Archive
+    end
+    
+    subgraph Runtime["Joplin Runtime"]
+        Archive --> Load[Load Plugin]
+        Load --> Execute[Execute - All deps bundled]
+    end
+```
+
+### Key Code Changes
+
+#### Static Imports in `src/services/auth.ts`
+
+```typescript
+/**
+ * Authentication module using static imports
+ * 
+ * Uses static imports so webpack can bundle the dependencies directly.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { OAuth2Client } from 'google-auth-library';  // Static import!
+
+export async function getAuthClient(installDir: string): Promise<OAuth2Client> {
+  loadEnvFromFile(installDir);
+  const { clientId, clientSecret, redirectUri } = getOAuthCredentials();
+  const tokenPath = path.resolve(installDir, '.token.json');
+  const tokens = JSON.parse(fs.readFileSync(tokenPath, 'utf8'));
+  
+  const auth = new OAuth2Client(clientId, clientSecret, redirectUri);
+  auth.setCredentials(tokens);
+  return auth;
+}
+```
+
+#### Static Imports in `src/services/SyncContext.ts`
+
+```typescript
+import { getAuthClient } from './auth';
+import { GoogleDocsProvider } from '../providers/GoogleDocsProvider';
+import { docs_v1 } from 'googleapis/build/src/apis/docs';    // Static import!
+import { drive_v3 } from 'googleapis/build/src/apis/drive';  // Static import!
+import { storage_v1 } from 'googleapis/build/src/apis/storage';  // Static import!
+
+export async function createSyncContext(
+  installDir: string,
+  dataDir: string
+): Promise<SyncContext> {
+  const auth = await getAuthClient(installDir);
+  
+  // Create API clients using static imports - webpack bundles these
+  const drive = new drive_v3.Drive({ auth });
+  const docs = new docs_v1.Docs({ auth });
+  
+  // Factory for additional APIs (e.g., storage)
+  const google = {
+    storage: (opts: { version: string; auth: any }) => {
+      return new storage_v1.Storage({ auth: opts.auth });
+    },
+  };
+  
+  // ... rest of context creation
+}
+```
+
+#### Static Imports in `src/services/oauthServer.ts`
+
+```typescript
+import * as http from 'http';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as url from 'url';
+import { OAuth2Client } from 'google-auth-library';  // Static import!
+
+export function generateAuthUrl(config: OAuthConfig): string {
+  const oauth2Client = new OAuth2Client(
+    config.clientId, 
+    config.clientSecret, 
+    redirectUri
+  );
+  return oauth2Client.generateAuthUrl({
+    access_type: 'offline',
+    scope: OAUTH_SCOPES,
+    prompt: 'consent',
+  });
+}
+```
+
+### Webpack Configuration
+
+The key insight is that **no externals are needed** for googleapis. Just handle Node.js built-in modules:
+
+```javascript
+// webpack.config.js
+const pluginConfig = {
+  entry: './src/index.ts',
+  output: {
+    filename: 'index.js',
+    path: distDir,
+    libraryTarget: 'commonjs2',
+  },
+  // Only externalize node: protocol modules
+  externals: [
+    function({ request }, callback) {
+      if (request.startsWith('node:')) {
+        const moduleName = request.slice(5);
+        return callback(null, 'commonjs ' + moduleName);
+      }
+      callback();
+    },
+  ],
+};
+```
+
+### No node_modules Copying
+
+The `onBuildCompleted` function is simplified - no need to copy `node_modules`:
+
+```javascript
+function onBuildCompleted() {
+  try {
+    fs.removeSync(path.resolve(publishDir, 'index.js'));
+    
+    // All dependencies are bundled via static imports - no node_modules needed!
+    console.info(chalk.cyan('All dependencies bundled via webpack'));
+    
+    createPluginArchive(distDir, pluginArchiveFilePath);
+    createPluginInfo(manifestPath, pluginInfoFilePath, pluginArchiveFilePath);
+    validatePackageJson();
+  } catch (error) {
+    console.error(chalk.red(error.message));
+  }
+}
+```
+
+### Bundle Size Comparison
+
+| Approach | jpl Size | Works? |
+|----------|----------|--------|
+| `__non_webpack_require__` + node_modules copy | 5.1 MB | ❌ No |
+| `__dirname`-based dynamic require | 5.1 MB | ❌ No |
+| `installDir`-based dynamic require | 5.1 MB | ❌ No |
+| **Static imports (bundled)** | **639 KB** | ✅ Yes |
+
+### Why It Works
+
+1. **Static imports** let webpack analyze and bundle only the used code from googleapis
+2. Webpack's **tree-shaking** removes unused API definitions (googleapis has hundreds of APIs, we only use 3)
+3. **Code splitting** creates optimal chunks (115.index.js, 288.index.js, 460.index.js)
+4. No runtime module resolution needed - everything is bundled
+5. Works in Joplin's sandboxed plugin environment
+
+### Final jpl Contents
+
+```
+io.github.albertbaubledeem.joplin.google-docs.jpl (639KB)
+├── 115.index.js           # Code-split chunk
+├── 115.index.js.LICENSE.txt
+├── 288.index.js           # Code-split chunk
+├── 460.index.js           # Code-split chunk
+├── index.js               # Main bundle (525KB)
+├── index.js.LICENSE.txt
+└── manifest.json          # Plugin metadata
+```
+
+---
+
 ## Lessons Learned
 
 ### What Worked Well
 
 1. **Yeoman Template**: Provided correct webpack configuration base
 2. **API Types**: Official `.d.ts` files prevented type errors
-3. **Static Imports**: Cleaner code, better IDE support
-4. **Modular Architecture**: OOP structure made migration easier
+3. **Static Imports**: The only approach that actually works in Joplin's sandbox
+4. **Tree-shaking**: Dramatically reduced bundle size (googleapis from ~184MB to <500KB used)
 
-### What Required Extra Work
+### What Did NOT Work
 
-1. **googleapis Loading**: Too large to bundle, needed runtime loading
-2. **OAuth Tokens**: Deploy script needed modification to preserve
-3. **Renderer Activation**: Required user action due to API limitations
-4. **Scope Configuration**: Had to add GCS scopes that were missing
+1. **`__non_webpack_require__`**: Generates require() calls that can't resolve in Joplin
+2. **`__dirname`**: Points to Joplin internals, not plugin directory
+3. **Copying node_modules to jpl**: Joplin doesn't extract them
+4. **Webpack externals for googleapis**: Causes "exports is not defined" or module resolution errors
+
+### Critical Lessons
+
+1. **Joplin's Plugin Sandbox**: Has strict limitations - don't assume standard Node.js behavior
+2. **Static Imports Only**: Dynamic `require()` with computed paths will fail
+3. **Bundle Size**: Static imports + tree-shaking make large deps manageable
+4. **Test with JPL**: Dev deployment (copying folders) may work when JPL installation fails
 
 ### Recommendations for Future Migrations
 
-1. **Start Minimal**: Create hello-world plugin first, verify it loads
-2. **Test Incrementally**: Add features one at a time
-3. **Check Scopes**: Review OAuth scopes when features involve new APIs
-4. **Preserve State**: Ensure deploy scripts preserve tokens and config
-5. **Large Dependencies**: Consider runtime loading for big packages
+1. **Use Static Imports**: Always prefer static imports over dynamic require()
+2. **Test JPL Installation**: Don't just test dev deployment - test actual JPL installation
+3. **Check Console Carefully**: Errors like "exports is not defined" may come from other plugins
+4. **Preserve Tokens**: Deploy scripts should backup/restore `.token.json`
+5. **Expect Tree-shaking**: Even massive deps like googleapis can be bundled if imported correctly
 
 ---
 
@@ -868,7 +1090,7 @@ flowchart LR
     end
 ```
 
-### Runtime Architecture
+### Runtime Architecture (Working Solution)
 
 ```mermaid
 flowchart TB
@@ -876,29 +1098,24 @@ flowchart TB
         Loader[Plugin Loader]
     end
     
-    subgraph Plugin["Plugin Bundle"]
+    subgraph Plugin["Plugin Bundle (639KB jpl)"]
         Entry[index.js]
-        Commands[Commands Module]
-        Services[Services Module]
-        Converters[Converters Module]
-    end
-    
-    subgraph External["External Dependencies"]
-        NodeMods[node_modules/]
-        GoogleAPIs[googleapis]
-        Auth[google-auth-library]
+        Chunks[Code-split chunks]
+        Entry --> Commands[Commands]
+        Entry --> Services[Services]
+        Commands --> Converters[Converters]
+        
+        subgraph Bundled["Bundled Dependencies"]
+            GAL[google-auth-library code]
+            GAPI[googleapis code]
+        end
     end
     
     Loader --> Entry
-    Entry --> Commands
-    Entry --> Services
-    Commands --> Services
-    Services --> Converters
-    
-    Services -->|__non_webpack_require__| NodeMods
-    NodeMods --> GoogleAPIs
-    NodeMods --> Auth
+    Services --> Bundled
 ```
+
+**Key Point:** All googleapis and google-auth-library code is bundled directly into the JavaScript files via webpack. No external node_modules at runtime.
 
 ### File Structure (Final)
 
@@ -957,7 +1174,7 @@ plugin/
 
 ### webpack.config.js Modifications
 
-None required beyond template defaults. Key settings:
+Key settings for the working solution:
 
 ```javascript
 const pluginConfig = {
@@ -965,10 +1182,22 @@ const pluginConfig = {
   output: {
     filename: 'index.js',
     path: distDir,
+    libraryTarget: 'commonjs2',  // Important for Joplin compatibility
   },
-  // No externals - using __non_webpack_require__ instead
+  // Only externalize node: protocol modules - googleapis is bundled!
+  externals: [
+    function({ request }, callback) {
+      if (request.startsWith('node:')) {
+        const moduleName = request.slice(5);
+        return callback(null, 'commonjs ' + moduleName);
+      }
+      callback();
+    },
+  ],
 };
 ```
+
+**Important:** Do NOT add googleapis or google-auth-library to externals. Let webpack bundle them.
 
 ### Package.json Scripts
 
@@ -1036,10 +1265,36 @@ This appendix provides a quick reference of all files that required significant 
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| `exports is not defined` | Webpack externals config | Remove externals, use `__non_webpack_require__` |
-| `Cannot find module 'googleapis'` | Missing node_modules | Copy node_modules to deployed plugin |
+| `exports is not defined` | Webpack output format | Ensure `libraryTarget: 'commonjs2'` in webpack config |
+| `Cannot find module 'googleapis'` | Dynamic require() fails in Joplin | Use **static imports**, not `__non_webpack_require__` |
+| `Cannot find module '...\node_modules\google-auth-library'` | Joplin doesn't extract node_modules from jpl | Use **static imports** and let webpack bundle |
+| `__dirname` points to wrong location | `__dirname` = Joplin internals, not plugin dir | Use `joplin.plugins.installationDir()` or static imports |
 | `403 Insufficient Permission` (upload) | Missing GCS scope | Add `devstorage.full_control` scope, re-authorize |
 | `403 Provided scope(s) not authorized` (ACL) | Wrong GCS scope | Use `full_control` not `read_write` |
 | `Renderer not found` | Old setting in Joplin | Clear `notes.listRendererId` in settings.json |
 | Lost tokens on redeploy | Deploy script deletes folder | Backup/restore `.token.json` in deploy script |
+| Plugin loads but no commands | onStart failing silently | Check console for import errors, use static imports |
+
+### Approaches That DO NOT Work
+
+| Approach | Why It Fails |
+|----------|--------------|
+| `__non_webpack_require__(path)` | Computed paths can't resolve in Joplin's sandbox |
+| `path.join(__dirname, 'node_modules', ...)` | `__dirname` points to Joplin's internals |
+| `path.join(installDir, 'node_modules', ...)` | Joplin doesn't extract node_modules from jpl |
+| Copying node_modules into jpl archive | Joplin doesn't extract them to cache |
+| Webpack `externals` for googleapis | Causes "exports is not defined" or module not found |
+
+### The Only Working Approach
+
+Use **static imports** for all dependencies:
+
+```typescript
+// ✅ This works - webpack bundles it
+import { OAuth2Client } from 'google-auth-library';
+import { docs_v1 } from 'googleapis/build/src/apis/docs';
+
+// ❌ This fails - dynamic require in Joplin sandbox
+const { OAuth2Client } = require(path.join(installDir, 'node_modules', 'google-auth-library'));
+```
 
