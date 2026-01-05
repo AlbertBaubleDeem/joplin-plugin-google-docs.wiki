@@ -2,6 +2,7 @@
 * [[Architecture Overview]]
 * [[Provider Architecture]]
 * [[Webpack Migration]]
+* [[Plugin Settings Persistence]]
 * [[GDrive Sync Research]]
 * [[GDocs Sync Design]]
 * [[Code Formatting Research]]
