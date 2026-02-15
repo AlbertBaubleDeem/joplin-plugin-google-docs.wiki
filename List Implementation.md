@@ -252,6 +252,37 @@ Markdown output (with `-` as default marker):
 
 ## Known Limitations
 
+### Deeply Nested Lists and Following Content
+
+**Issue Discovered**: When a list ends with deeply nested items (level 2+), Google Docs interprets the following paragraph as continuing the list at a lower nesting level. For example:
+
+```markdown
+- bullet 0
+	- bullet 1
+		- bullet 2
+1. number 0
+	1. number 1
+		1. number 2
+
+not a list   ← This was being formatted as a list item
+```
+
+**Root Cause**: The `createParagraphBullets` range calculation was including characters that Google Docs interprets as belonging to the nested list structure. When the API applies bullets to deeply nested content, it appears to "remember" the nesting context and applies it to subsequent paragraphs within or near the range boundary.
+
+**Resolution**: Subtract the maximum nesting level from the list's `endIndex` when closing the list range. This ensures the bullet range ends before the structural boundaries that Google Docs uses to determine list continuation.
+
+```javascript
+// In ir-to-docs.ts
+const adjustedEndIndex = currentListEnd - maxNestingInCurrentList;
+listRanges.push({
+  startIndex: currentListStart,
+  endIndex: adjustedEndIndex,
+  listType: currentListType,
+});
+```
+
+---
+
 ### Dash-Style Lists in Google Docs
 
 - **API Limitation**: Cannot create dash-style (`glyphSymbol: "-"`) lists via API
