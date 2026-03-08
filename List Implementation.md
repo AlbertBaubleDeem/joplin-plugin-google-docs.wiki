@@ -252,34 +252,42 @@ Markdown output (with `-` as default marker):
 
 ## Known Limitations
 
-### Deeply Nested Lists and Following Content
+### Cumulative Tab Offset in Multi-List Documents
 
-**Issue Discovered**: When a list ends with deeply nested items (level 2+), Google Docs interprets the following paragraph as continuing the list at a lower nesting level. For example:
+**Issue Discovered**: When a document contains multiple lists, the second list and all subsequent content would be absorbed into the first list, or the API would return "Index N must be less than the end index of the referenced segment" errors.
 
+**Example**: A document with both unordered and ordered lists:
 ```markdown
-- bullet 0
-	- bullet 1
-		- bullet 2
-1. number 0
-	1. number 1
-		1. number 2
+- bullet 1
+- bullet 2
 
-not a list   ← This was being formatted as a list item
+## Heading (gets absorbed as list item 3)
+
+1. number 1
+2. number 2
 ```
 
-**Root Cause**: The `createParagraphBullets` range calculation was including characters that Google Docs interprets as belonging to the nested list structure. When the API applies bullets to deeply nested content, it appears to "remember" the nesting context and applies it to subsequent paragraphs within or near the range boundary.
+**Root Cause**: The `createParagraphBullets` API consumes tab characters (`\t`) used for nesting. When multiple list requests are sent in a single `batchUpdate`, the API processes them sequentially. Tabs consumed by the first request shift effective document positions for all subsequent requests. Our indices were calculated against the original plain text, but the document had shrunk.
 
-**Resolution**: Subtract the maximum nesting level from the list's `endIndex` when closing the list range. This ensures the bullet range ends before the structural boundaries that Google Docs uses to determine list continuation.
+For example, if the first list has 6 tabs for nesting:
+- After Request 1 executes, the document is 6 characters shorter
+- Request 2's `startIndex` and `endIndex` now point to the wrong positions
+- This causes the range to "touch" the wrong paragraphs
 
-```javascript
-// In ir-to-docs.ts
-const adjustedEndIndex = currentListEnd - maxNestingInCurrentList;
-listRanges.push({
-  startIndex: currentListStart,
-  endIndex: adjustedEndIndex,
-  listType: currentListType,
+**Resolution**: Track `totalTabs` per `ListRange` and compute cumulative offsets in `buildListBulletRequests`. Each request's indices are adjusted by the total tabs consumed by all preceding list ranges.
+
+```typescript
+// In buildListBulletRequests()
+let cumulativeTabsConsumed = 0;
+return listRanges.map(range => {
+  const adjustedStart = range.startIndex - cumulativeTabsConsumed;
+  const adjustedEnd = range.endIndex - cumulativeTabsConsumed;
+  cumulativeTabsConsumed += range.totalTabs;
+  return { createParagraphBullets: { range: { startIndex: adjustedStart + 1, endIndex: adjustedEnd }, ... } };
 });
 ```
+
+This replaced the earlier approach of subtracting `maxNesting` from `endIndex` in `closeCurrentList()`, which was a workaround that failed for documents with multiple lists.
 
 ---
 
@@ -306,3 +314,45 @@ listRanges.push({
 - Google Docs uses `NUMBERED_DECIMAL_NESTED` format (1, 1.1, 1.1.1)
 - Markdown uses simple sequential numbers (1., 2., 3.)
 - Nested ordered lists in Google Docs show as 1.1, 1.2 but convert to standard markdown
+
+### Whitespace Handling Investigation
+
+**Hypothesis Tested**: Google Docs strips/normalizes whitespace (tabs, trailing spaces) during `insertText`, causing document length discrepancy.
+
+**Test Results** (from `testWhitespaceNormalization.js`):
+
+| Test Case | Input Length | Doc EndIndex | Discrepancy |
+|-----------|-------------|--------------|-------------|
+| Basic text | 12 | 14 | +1 (longer) |
+| Tabs for nesting | 24 | 26 | +1 (longer) |
+| Blank lines with tabs | 38 | 40 | +1 (longer) |
+| Trailing whitespace | 39 | 41 | +1 (longer) |
+| Full nested structure | 75 | 77 | +1 (longer) |
+
+**Findings**:
+1. **Hypothesis REJECTED**: Google Docs does NOT strip whitespace
+2. All tabs, trailing spaces, and blank lines with tabs are preserved exactly
+3. Google Docs ADDS a trailing newline (+1 character) to every insertion
+4. Document is always 1 character LONGER than input, not shorter
+
+**Root Cause Identified**: The discrepancy is caused by **tab consumption during bullet formatting**.
+
+When `createParagraphBullets` is applied:
+1. Tabs (`\t`) used for list nesting are **consumed** by the API
+2. The API calculates segment boundaries AFTER consuming these tabs
+3. This makes the "effective segment end" shorter than what `documents.get` reports
+
+**Example from testing:**
+```
+Input: 87 characters (includes 6 tabs for nesting)
+Tab body endIndex (from documents.get): 89
+API segment end (for createParagraphBullets): 83
+Difference: 6 = exact number of nesting tabs
+```
+
+**Error message:**
+```
+Index 88 must be less than the end index of the referenced segment, 83.
+```
+
+**Resolution**: Track `totalTabs` per `ListRange` and apply cumulative tab offsets in `buildListBulletRequests`. Each request's start/end indices are adjusted by the total tabs consumed by all preceding list ranges. This is the proper fix (option 2 above) — no more imprecise buffer capping.

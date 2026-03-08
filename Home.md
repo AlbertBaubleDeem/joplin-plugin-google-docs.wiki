@@ -37,5 +37,6 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 ### Features
 - [[Drive Picker Implementation]] - Import dialog implementation
 - [[Notebook Export Design]] - Multi-tab document sync plans
+- [[Known Issues]] - Known roundtrip fidelity issues and limitations
 
 See the sidebar for navigation.
