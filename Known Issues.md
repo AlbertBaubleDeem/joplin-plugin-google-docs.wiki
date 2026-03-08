@@ -1,65 +1,64 @@
 # Known Issues
 
-Known roundtrip fidelity issues between Joplin Markdown and Google Docs. These are inherent limitations of the Google Docs API or differences between the two formats.
+Known roundtrip fidelity issues between Joplin Markdown and Google Docs.
 
-## Joplin Internal Links
+## Resolved Issues
 
-**Status**: Not preserved on roundtrip
+### Joplin Internal Links
 
-Links using Joplin's `:/` scheme (e.g., `[text](:/resourceId)`) become plain text after push-pull. Google Docs does not recognize `:/` as a valid URL scheme, so the link text is preserved but the target is lost.
+**Status**: Fixed
 
-| Direction | Behavior |
-|-----------|----------|
-| Push | Link text appears as plain text (no hyperlink) |
-| Pull | No link to restore |
+Links using Joplin's `:/` scheme (e.g., `[text](:/resourceId)`) are now preserved through roundtrip. They are pushed as real hyperlinks to Google Docs and restored on pull. Google Docs prepends `http://` to unrecognized URL schemes, so the pull logic strips this prefix to restore the original `:/` link.
 
-**Workaround**: None currently. Internal links must be re-added manually after pull.
+### Extra Blank Lines Between Paragraphs
 
-## Extra Blank Lines Between Paragraphs
+**Status**: Fixed
 
-**Status**: Expected behavior
+Consecutive lines within the same Markdown paragraph (no blank line separator) now pull back without extra blank lines. The converter uses Google Docs' empty-paragraph detection (`hasPrecedingSeparator`) to distinguish between paragraphs that were separated by a blank line in the source document versus those that were adjacent. Only headings and structurally distinct elements get blank-line separation.
 
-In Markdown, consecutive lines without a blank separator are part of the same paragraph. Google Docs treats every `\n`-separated line as its own paragraph. On pull, each paragraph gets a blank line separator, inflating line count.
+### Lists Absorbing Following Content
 
-**Impact**: Cosmetic only — content is fully preserved.
+**Status**: Fixed
 
-## Mixed Ordered/Unordered List Nesting
+When multiple lists exist in a document, the `createParagraphBullets` API consumes tab characters sequentially, shifting effective positions for later requests. The converter now tracks `totalTabs` per list range and applies cumulative offsets in `buildListBulletRequests`.
 
-**Status**: Partial loss on pull
+## Remaining Limitations
 
-When unordered items are nested under ordered items (or vice versa), Google Docs may represent them all as the parent list's type. The nesting structure can be partially lost on pull.
+### Mixed Ordered/Unordered List Nesting
 
-| Original | After Roundtrip |
-|----------|----------------|
-| `1. Ordered\n\t- Nested unordered` | `1. Ordered\n- Nested unordered` (may lose indent) |
+**Status**: Google Docs API limitation
 
-## Callout Block Formatting
+The `createParagraphBullets` API applies one bullet preset per range. There is no way to have ordered items with unordered sub-items (or vice versa) in a single API call. The converter splits mixed-type lists into separate ranges, which creates separate visual lists in Google Docs rather than one nested list with mixed types.
+
+| Original | In Google Docs |
+|----------|---------------|
+| `1. Ordered\n\t- Unordered child` | Two separate lists (ordered, then unordered) |
+
+On pull, per-level type detection works correctly — each nesting level's `glyphType`/`glyphSymbol` is checked independently.
+
+### Callout Block Formatting
 
 **Status**: Single-line collapse
 
-Multi-line callout blocks collapse to single-line on roundtrip. Content is preserved.
+Multi-line callout blocks collapse to single-line on roundtrip. Content is preserved but newlines between opening/closing tags are lost.
 
 | Original | After Roundtrip |
 |----------|----------------|
 | `<note>\nContent\n</note>` | `<note>Content</note>` |
 
-## Tab vs Space Indentation
+### Tab vs Space Indentation
 
-**Status**: Normalization difference
+**Status**: Normalization difference (no impact)
 
 Nested lists use tab characters (`\t`) in the original Markdown but are pulled back with 4-space indentation. Both are valid Markdown and render identically.
 
-**Impact**: None (rendering is identical).
+### Dash-Style Lists
 
-## Dash-Style Lists
+**Status**: Google Docs API limitation
 
-**Status**: API limitation
-
-The Google Docs API cannot create dash-style (`glyphSymbol: "-"`) lists. Markdown dash lists (`- item`) are pushed as standard bullet points (`•`). On pull, they convert back to dash syntax.
+The API cannot create dash-style (`glyphSymbol: "-"`) lists. Markdown dash lists (`- item`) are pushed as standard bullet points. On pull, they convert back to dash syntax using the configured marker.
 
 ## Supported Callout Types
-
-The following callout types are supported for bidirectional conversion:
 
 | Type | Symbol | Color |
 |------|--------|-------|
