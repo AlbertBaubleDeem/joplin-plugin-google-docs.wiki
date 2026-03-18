@@ -7,7 +7,7 @@ Welcome! This wiki documents the Joplin Google Docs Sync plugin architecture and
 The plugin enables bidirectional synchronization between Joplin notes and Google Docs, supporting:
 - Single note ↔ single Google Doc sync
 - Notebook ↔ multi-tab Google Doc sync (planned)
-- Markdown formatting preservation
+- Markdown formatting preservation, including **table roundtrip** (Markdown ↔ Google Docs)
 - Automatic pairing and import features
 - **Future: DOCX export support** (provider-agnostic architecture)
 
@@ -18,7 +18,8 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 ## Key Features
 
 - **Pull**: Import Google Docs content into Joplin notes
-- **Push**: Export Joplin notes to Google Docs with formatting
+- **Push**: Export Joplin notes to Google Docs with formatting (including tables)
+- **Table roundtrip**: Markdown tables sync to Google Docs and back; multiline cells use `<br>` in Markdown
 - **Auto-pair**: Automatically sync documents from a designated Drive folder
 - **Import Dialog**: Browse and import existing Google Docs
 - **Notebook Export**: Export entire notebooks as multi-tab documents (planned)
@@ -37,6 +38,7 @@ The plugin enables bidirectional synchronization between Joplin notes and Google
 ### Features
 - [[Drive Picker Implementation]] - Import dialog implementation
 - [[Notebook Export Design]] - Multi-tab document sync plans
+- [[Table Roundtrip Implementation]] - Google Docs table API findings and roundtrip plan
 - [[Known Issues]] - Known roundtrip fidelity issues and limitations
 
 See the sidebar for navigation.
