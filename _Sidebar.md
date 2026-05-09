@@ -11,6 +11,7 @@
 * [[Dialog Sizing in Joplin Plugins]]
 * [[Image API Testing Report]]
 * [[Image Sync Implementation]]
+* [[Sharing the GCS Bucket with Workspace Users]]
 * [[Image Pull Implementation Research]]
 * [[List Implementation]]
 * [[Table Roundtrip Implementation]]

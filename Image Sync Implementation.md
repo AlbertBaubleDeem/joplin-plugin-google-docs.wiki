@@ -313,3 +313,5 @@ The GCS bucket needs:
 - Bucket lifecycle policy recommended (1-day auto-delete)
 - Token must include `devstorage.full_control` scope
 
+For sharing the bucket with additional Google Workspace users (a common pitfall: the prefilled bucket name works for the original user but image sync silently fails for everyone else), see [[Sharing the GCS Bucket with Workspace Users]].
+
